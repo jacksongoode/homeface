@@ -55,7 +55,7 @@ try {
   s = { ...DEFAULTS, ...JSON.parse(localStorage.getItem("settings")) };
 } catch {}
 
-const battery = new Battery({ onSample: () => draw() });
+const battery = new Battery({});  // with onSample, sample() returns each reading only once
 let lastDate = new Date();
 
 const pad = (n) => String(n).padStart(2, "0");

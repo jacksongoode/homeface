@@ -18,13 +18,11 @@ from fontTools.svgLib.path import parse_path
 
 EM = 256
 SRC = Path(__file__).resolve().parent.parent / "fonts-src" / "phosphor"
-ICONS = {  # glyph -> Phosphor icon; mapping from WMO codes is in src/pkjs/index.js
+ICONS = {  # glyph -> Phosphor icon; mapping from plugin condition codes is in src/pkjs/index.js
     "a": "sun",
     "c": "cloud",
     "d": "cloud-rain",
     "e": "cloud-snow",
-    "f": "cloud-lightning",
-    "g": "cloud-fog",
 }
 
 

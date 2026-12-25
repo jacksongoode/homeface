@@ -48,7 +48,7 @@ const BLACK = gray(0), WHITE = gray(255), DARK = gray(85), LIGHT = gray(170);
 
 const DEFAULTS = {
   temp: null, icon: "", tzOffset: 0, tzLabel: "DUBLIN", complication: 0, light: false,
-  accent: 0x35 /* SunsetOrange, Pebble rrggbb */, fahrenheit: false,
+  accent: 0x35 /* SunsetOrange, Pebble rrggbb */, pluginLabel: "PLUGIN", pluginValue: "--",
 };
 let s = { ...DEFAULTS };
 try {
@@ -101,6 +101,7 @@ function complication(now) {
     case 2: return thousands(Health.metric.get("step count"));
     case 3: return Health.metric.get("heart rate") || "-";
     case 4: return thousands(Health.metric.get("active calories") + Health.metric.get("resting calories"));
+    case 5: return s.pluginValue;
     default: {
       const home = new Date(now.getTime() + s.tzOffset * 60000);
       let h = home.getUTCHours();
@@ -126,7 +127,7 @@ function draw() {
   text(`${pad(now.getDate())} ${MONTHS[now.getMonth()]}`, date, M - 1, Y_DATE, fg);
 
   // Weather: temperature right on the margin, icon GAP to its left.
-  const temp = s.temp === null ? "--" : `${s.temp}°${s.fahrenheit ? "F" : "C"}`;
+  const temp = `${s.temp ?? "--"}`;
   const x = inkText(temp, F.num, METRICS.num, W - M - 1, Y_SPLIT - 8, true, fg);
   if (s.icon) inkText(s.icon, F.icons, METRICS.icons, x - 1 - GAP, Y_SPLIT - 12, true, fg);
 
@@ -150,26 +151,34 @@ function draw() {
   // Bottom bar: 8px dot, label GAP after it, value right on the margin.
   render.fillRectangle(s.light ? LIGHT : DARK, M, Y_RULE, W - 2 * M, 1);
   render.drawRoundRect(M, Y_VALUE + 4, 8, 8, accent, 3);
-  text(LABELS[s.complication] ?? s.tzLabel, small, M + 8 + GAP - 1, Y_VALUE + 3, dim);
-  inkText(String(complication(now)), F.num, METRICS.num, W - M - 1, Y_VALUE, true, fg);
+  const label = s.complication === 5 ? s.pluginLabel : LABELS[s.complication] ?? s.tzLabel;
+  const value = String(complication(now)), labelX = M + 8 + GAP - 1;
+  let x1 = W - M - render.getTextWidth(value, small);
+  if (value.length < 7 && [...value].every((c) => METRICS.num[c])) {
+    x1 = inkText(value, F.num, METRICS.num, W - M - 1, Y_VALUE, true, fg);
+  } else {  // plugin text
+    text(value, small, x1, Y_VALUE + 3, fg);
+  }
+  text(label.slice(0, (x1 - GAP - labelX) / render.getTextWidth("0", small)), small, labelX, Y_VALUE + 3, dim);
 
   render.end();
 }
 
 let writable = false;
 const message = new Message({
-  keys: ["TEMP", "ICON", "TZ_OFFSET", "TZ_LABEL", "COMPLICATION", "THEME", "ACCENT", "UNIT"],
+  keys: ["TEMP", "ICON", "TZ_OFFSET", "TZ_LABEL", "COMPLICATION", "THEME", "ACCENT", "PLUGIN_LABEL", "PLUGIN_VALUE"],
   onReadable() {
     const msg = this.read();
     const has = (k) => msg.has(k);
     if (has("TEMP")) s.temp = msg.get("TEMP");
-    if (has("ICON")) s.icon = String.fromCharCode(msg.get("ICON"));
+    if (has("ICON")) s.icon = msg.get("ICON");
     if (has("TZ_OFFSET")) s.tzOffset = msg.get("TZ_OFFSET");
     if (has("TZ_LABEL")) s.tzLabel = String(msg.get("TZ_LABEL")).toUpperCase();
     if (has("COMPLICATION")) s.complication = msg.get("COMPLICATION");
     if (has("THEME")) s.light = !!msg.get("THEME");
-    if (has("UNIT")) s.fahrenheit = !!msg.get("UNIT");
     if (has("ACCENT")) s.accent = msg.get("ACCENT") & 0x3f;
+    if (has("PLUGIN_LABEL")) s.pluginLabel = msg.get("PLUGIN_LABEL");
+    if (has("PLUGIN_VALUE")) s.pluginValue = msg.get("PLUGIN_VALUE");
     localStorage.setItem("settings", JSON.stringify(s));
     draw();
   },

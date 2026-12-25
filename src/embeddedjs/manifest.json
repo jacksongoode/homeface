@@ -5,7 +5,7 @@
     "*-alpha": [
       { "source": "./assets/SpaceGrotesk-SemiBold", "size": 72, "characters": "0123456789" },
       { "source": "./assets/SpaceGrotesk-SemiBold", "size": 22, "characters": "-0123456789:%,.K°CF" },
-      { "source": "./assets/PhosphorWeather", "size": 24, "characters": "acdefg" },
+      { "source": "./assets/PhosphorWeather", "size": 24, "characters": "acde" },
       { "source": "./assets/Pix-mono10", "size": 14, "monochrome": true, "blocks": ["Basic Latin"] },
       { "source": "./assets/Pix-mono12", "size": 18, "monochrome": true, "blocks": ["Basic Latin"] },
       { "source": "./assets/Pix-mono10-bold", "size": 14, "monochrome": true, "blocks": ["Basic Latin"] },

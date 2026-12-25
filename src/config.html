@@ -1,0 +1,46 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Homeface</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; padding: 20px; font: 16px system-ui, sans-serif; }
+  h1 { margin: 0; font-size: 22px; }
+  label { display: block; margin-top: 16px; }
+  select, input { display: block; box-sizing: border-box; width: 100%; height: 44px; margin-top: 6px; padding: 0 12px;
+    border: 1px solid rgba(128,128,128,.4); border-radius: 8px; background: transparent; color: inherit; font: inherit; }
+  input[type=color] { padding: 6px; }
+</style>
+<h1>Homeface</h1>
+<form onsubmit="return false">
+  <label>Home time zone <select name="ZONE"></select></label>
+  <label>Label (optional) <input name="TZ_LABEL" maxlength="9" placeholder="e.g. HOME"></label>
+  <label>Bottom bar
+    <select name="COMPLICATION">
+      <option value="0">Home time</option>
+      <option value="1">Battery</option>
+      <option value="2">Steps</option>
+      <option value="3">Heart rate</option>
+      <option value="4">Calories</option>
+      <option value="5">Plugin</option>
+    </select>
+  </label>
+  <label>Theme
+    <select name="THEME">
+      <option value="0">Dark</option>
+      <option value="1">Light</option>
+    </select>
+  </label>
+  <label>Accent <input type="color" name="ACCENT"></label>
+</form>
+<script>
+  const form = document.forms[0];
+  const save = () => Pebble.sendMessage('pkjs', Object.fromEntries(new FormData(form)));
+  Pebble.addEventListener('ready', async (e) => {
+    if (e.target !== 'pkjs') return;
+    const { settings, zones } = await Pebble.sendMessage('pkjs', null);
+    form.ZONE.replaceChildren(...zones.map((z) => new Option(z.split('/').pop().replace(/_/g, ' '), z)));
+    for (const field of form) field.value = settings[field.name];
+    form.onchange = form.TZ_LABEL.oninput = save;
+  });
+</script>

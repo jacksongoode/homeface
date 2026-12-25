@@ -11,6 +11,8 @@ by Ciaran Flanagan.
 
 ## Build
 
+Requires Pebble SDK 4.44 or later and the Pebble mobile app 2.0 or later.
+
 ```sh
 pebble build
 pebble install --phone <phone-ip>
@@ -26,10 +28,10 @@ The fonts in `src/embeddedjs/assets` are generated; edit the sources and rerun t
 
 ## Privacy
 
-Your phone's location is sent to [Open-Meteo](https://open-meteo.com) to fetch the weather. Nothing
-else leaves the phone, and nothing is collected or stored by Homeface.
+Weather comes from the Pebble weather plugin, using the weather location, provider and units set
+in the Pebble app. Homeface itself makes no network requests and collects or stores nothing.
 
 ## Licence
 
 MIT, see [LICENSE](LICENSE). Space Grotesk and the pixel fonts are under the SIL OFL 1.1
-(`src/embeddedjs/assets/OFL.txt`); Phosphor icons and Clay are MIT. Weather data by Open-Meteo.
+(`src/embeddedjs/assets/OFL.txt`); Phosphor icons are MIT.

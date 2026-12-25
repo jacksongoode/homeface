@@ -1,4 +1,5 @@
-var Clay = require('pebble-clay');
+// Weather and the Plugin bottom bar are read from the Pebble app's plugins, so they follow the
+// locations, provider, units and preferred readings set there.
 
 var ZONES = [
   ['Pacific/Honolulu', 'HONOLULU'], ['America/Anchorage', 'ANCHORAGE'],
@@ -17,37 +18,21 @@ var ZONES = [
   ['Australia/Sydney', 'SYDNEY'], ['Pacific/Auckland', 'AUCKLAND']
 ];
 
-var config = [
-  { type: 'heading', defaultValue: 'Homeface' },
-  { type: 'section', items: [
-    { type: 'select', messageKey: 'ZONE', label: 'Home time zone', defaultValue: 'Europe/Dublin',
-      options: ZONES.map(function (z) { return { label: z[0].split('/').pop().replace(/_/g, ' '), value: z[0] }; }) },
-    { type: 'input', messageKey: 'TZ_LABEL', label: 'Label (optional)', defaultValue: '',
-      attributes: { maxlength: 9, placeholder: 'e.g. HOME' } },
-    { type: 'select', messageKey: 'COMPLICATION', label: 'Bottom bar', defaultValue: '0',
-      options: [{ label: 'Home time', value: '0' }, { label: 'Battery', value: '1' },
-        { label: 'Steps', value: '2' }, { label: 'Heart rate', value: '3' },
-        { label: 'Calories', value: '4' }] }
-  ] },
-  { type: 'section', items: [
-    { type: 'radiogroup', messageKey: 'THEME', label: 'Theme', defaultValue: '0',
-      options: [{ label: 'Dark', value: '0' }, { label: 'Light', value: '1' }] },
-    { type: 'color', messageKey: 'ACCENT', label: 'Accent', defaultValue: 0xFF5555,
-      sunlight: false, allowGray: false },
-    { type: 'radiogroup', messageKey: 'UNIT', label: 'Temperature', defaultValue: '0',
-      options: [{ label: '°C', value: '0' }, { label: '°F', value: '1' }] }
-  ] },
-  { type: 'submit', defaultValue: 'Save' }
-];
-
-var clay = new Clay(config, null, { autoHandleEvents: false });
+// Weather plugin condition codes -> PhosphorWeather glyphs.
+var ICONS = { sun: 'a', partly_cloudy: 'c', cloudy: 'c', light_rain: 'd', heavy_rain: 'd',
+  light_snow: 'e', heavy_snow: 'e', rain_and_snow: 'e' };
 
 function settings() {
-  try { return JSON.parse(localStorage.getItem('clay-settings')) || {}; } catch (e) { return {}; }
+  var s = Object.assign({ ZONE: 'Europe/Dublin', TZ_LABEL: '', COMPLICATION: '0', THEME: '0', ACCENT: 0xFF5555 },
+    JSON.parse(localStorage.getItem('clay-settings')));
+  // Clay, used up to 1.0.0, stored the accent as a number.
+  if (typeof s.ACCENT === 'number') s.ACCENT = '#' + ('00000' + s.ACCENT.toString(16)).slice(-6);
+  return s;
 }
 
 // Minutes east of UTC for an IANA zone right now (DST-aware).
 function offsetMinutes(zone) {
+  if (typeof Intl === 'undefined') return 0;  // the emulator has no Intl
   var now = new Date(Math.floor(Date.now() / 60000) * 60000);
   var p = {};
   new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric',
@@ -56,62 +41,97 @@ function offsetMinutes(zone) {
   return Math.round((Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - now.getTime()) / 60000);
 }
 
-function zoneMessage(s) {
-  var zone = s.ZONE || 'Europe/Dublin';
-  var label = (s.TZ_LABEL || '').trim();
+// Overlapping messages get dropped, so updates are merged and everything is sent at once.
+var message = {}, pending;
+function send(update) {
+  Object.assign(message, update);
+  clearTimeout(pending);
+  pending = setTimeout(function () { Pebble.sendAppMessage(message); }, 200);
+}
+
+function apply() {
+  var s = settings();
+  var label = s.TZ_LABEL.trim();
   if (!label) {
-    ZONES.forEach(function (z) { if (z[0] === zone) label = z[1]; });
+    ZONES.forEach(function (z) { if (z[0] === s.ZONE) label = z[1]; });
   }
-  return { TZ_OFFSET: offsetMinutes(zone), TZ_LABEL: label.toUpperCase().slice(0, 9) };
+  var rgb = parseInt(s.ACCENT.slice(1), 16);
+  send({
+    TZ_OFFSET: offsetMinutes(s.ZONE),
+    TZ_LABEL: label.toUpperCase().slice(0, 9),
+    COMPLICATION: +s.COMPLICATION,
+    THEME: +s.THEME,
+    ACCENT: (Math.round((rgb >> 16 & 255) / 85) << 4) | (Math.round((rgb >> 8 & 255) / 85) << 2) |
+      Math.round((rgb & 255) / 85)
+  });
+  watchPlugin(+s.COMPLICATION === 5);
 }
 
-// Same mapping as the original Homezone.
-function icon(code) {
-  if (code === 0) return 'a';
-  if (code <= 3) return 'c';
-  if (code <= 48) return 'g';
-  if (code <= 67 || (code >= 80 && code <= 82)) return 'd';
-  if (code <= 86) return 'e';
-  return 'f';
+function watchWeather() {
+  Pebble.subscribeToSource({
+    category: 'weather', item: 'location', properties: ['temperature', 'condition_code'],
+    onData: function (e) {
+      var p = e.instances[0] && e.instances[0].properties;
+      if (!p || !p.temperature) return;
+      send({ TEMP: p.temperature.shortText.text,
+        ICON: ICONS[p.condition_code && p.condition_code.longText.text] || '' });
+    },
+    onError: function (e) { console.log('weather: ' + e.code); }
+  });
 }
 
-function weather() {
-  var f = +settings().UNIT === 1;
-  navigator.geolocation.getCurrentPosition(function (pos) {
-    var x = new XMLHttpRequest();
-    x.onload = function () {
-      var c = JSON.parse(x.responseText).current;
-      Pebble.sendAppMessage({ TEMP: Math.round(c.temperature_2m), UNIT: f ? 1 : 0,
-        ICON: icon(c.weather_code).charCodeAt(0) });
-    };
-    x.open('GET', 'https://api.open-meteo.com/v1/forecast?latitude=' + pos.coords.latitude +
-      '&longitude=' + pos.coords.longitude + '&current=temperature_2m,weather_code' +
-      '&temperature_unit=' + (f ? 'fahrenheit' : 'celsius'));
-    x.send();
-  }, function () {}, { timeout: 15000, maximumAge: 15 * 60000 });
+// The Plugin bar shows the first of the user's preferred readings (Settings > Plugins >
+// Complications) that has a value; ones Homeface has no permission for never get one.
+var preferred, subscriptions = [], readings;
+function show(i, reading) {
+  readings[i] = reading;
+  var first = readings.findIndex(Boolean);
+  if (first >= 0 && first < i) return;
+  var shown = readings[first] || ['Plugin', '--'];
+  send({ PLUGIN_LABEL: shown[0].toUpperCase().slice(0, 12), PLUGIN_VALUE: shown[1].toUpperCase().slice(0, 8) });
 }
 
-function refresh() {
-  Pebble.sendAppMessage(zoneMessage(settings()), weather, weather);
+function watchReadings(e) {
+  subscriptions.forEach(function (s) { s.unsubscribe(); });
+  readings = [];
+  subscriptions = e.instances.map(function (instance, i) {
+    var slot = instance.properties, property = slot.property.shortText.text;
+    return Pebble.subscribeToSource({
+      category: slot.category.shortText.text, item: slot.item.shortText.text, properties: ['name', property],
+      onData: function (e) {
+        var source = e.instances[slot.index.numericValue.value];
+        var p = source && source.properties, v = p && p[property] || {}, n = v.numericValue;
+        var value = v.shortText ? v.shortText.text : n && Math.round(n.value) + (n.unit || '');
+        show(i, value && [p.name ? p.name.shortText.text : property.replace(/_/g, ' '), value]);
+      },
+      onError: function () { show(i, readings[i]); }
+    });
+  });
+  if (!subscriptions.length) show(0);
 }
 
-Pebble.addEventListener('ready', refresh);
-Pebble.addEventListener('appmessage', refresh);  // the watch asks every 30 minutes
+function watchPlugin(on) {
+  if (on === !!preferred) return;
+  if (on) {
+    preferred = Pebble.subscribeToSource({ category: 'preferences', item: 'complications', onData: watchReadings });
+  } else {
+    preferred.unsubscribe();
+    preferred = null;
+    watchReadings({ instances: [] });
+  }
+}
 
-Pebble.addEventListener('showConfiguration', function () {
-  Pebble.openURL(clay.generateUrl());
+Pebble.addEventListener('ready', function () {
+  apply();
+  watchWeather();
 });
+Pebble.addEventListener('appmessage', apply);  // the watch asks every 30 minutes
 
-Pebble.addEventListener('webviewclosed', function (e) {
-  if (!e || !e.response) return;
-  var s = clay.getSettings(e.response, false);
-  var v = function (k) { return s[k] && s[k].value !== undefined ? s[k].value : s[k]; };
-  var rgb = parseInt(v('ACCENT'), 10);
-  var msg = zoneMessage({ ZONE: v('ZONE'), TZ_LABEL: v('TZ_LABEL') });
-  msg.COMPLICATION = +v('COMPLICATION');
-  msg.THEME = +v('THEME');
-  msg.ACCENT = (Math.round((rgb >> 16 & 255) / 85) << 4) | (Math.round((rgb >> 8 & 255) / 85) << 2) |
-    Math.round((rgb & 255) / 85);
-  msg.UNIT = +v('UNIT');
-  Pebble.sendAppMessage(msg, weather, weather);
+// The settings page sends null to read the settings, or the new ones to save them.
+Pebble.addEventListener('configmessage', function (e) {
+  if (e.data) {
+    localStorage.setItem('clay-settings', JSON.stringify(e.data));
+    apply();
+  }
+  e.respond({ settings: settings(), zones: ZONES.map(function (z) { return z[0]; }) });
 });
